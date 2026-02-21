@@ -20,14 +20,16 @@ export default function LoginScreen({ navigation }) {
         setLoading(true);
         try {
             const result = await authService.login(email, password);
-            console.log('Login Result:', result); // Para depuración
+            console.log('Login Result:', JSON.stringify(result));
 
             if (result.status === 'ok') {
                 await AsyncStorage.setItem('userToken', result.token);
                 await AsyncStorage.setItem('userData', JSON.stringify(result.user));
 
-                // Redirección basada en roles
-                // Verificamos si es admin o proveedor basándonos en roles o datos del usuario
+                // Extraemos user y roles del resultado
+                const user = result.user || {};
+                const roles = user.roles || [];
+
                 const isAdmin = roles.some(r =>
                     r.name === 'admin' ||
                     r.name === 'proveedor' ||
@@ -37,8 +39,7 @@ export default function LoginScreen({ navigation }) {
                     user.email?.includes('admin') ||
                     user.name?.toLowerCase().includes('admin');
 
-                console.log('Login Result:', result);
-                console.log('Es Admin:', isAdmin);
+                console.log('Es Admin:', isAdmin, '| Roles:', roles.map(r => r.name));
 
                 if (isAdmin) {
                     navigation.replace('Dashboard');
@@ -49,6 +50,7 @@ export default function LoginScreen({ navigation }) {
                 Alert.alert('Error', result.msg || 'Credenciales inválidas');
             }
         } catch (error) {
+            console.error('Login error:', JSON.stringify(error));
             Alert.alert('Error de conexión', error.msg || 'No se pudo conectar con el servidor');
         } finally {
             setLoading(false);

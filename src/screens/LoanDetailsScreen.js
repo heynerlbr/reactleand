@@ -5,6 +5,9 @@ import { Colors } from '../theme/colors';
 import { ChevronLeft, CreditCard, Calendar, CheckCircle, Clock, ArrowRight, Wallet, Info, Check, X, User } from 'lucide-react-native';
 import { loanService } from '../api/services';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import ConfirmModal from '../components/ConfirmModal';
+import { showToast } from '../components/Toast';
+import { formatCOP } from '../utils/currency';
 
 const { width } = Dimensions.get('window');
 
@@ -15,33 +18,41 @@ export default function LoanDetailsScreen({ route, navigation }) {
     const [actionLoading, setActionLoading] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [isAdmin, setIsAdmin] = useState(false);
+    // Estado para los modales de confirmación
+    const [modal, setModal] = useState({ visible: false, type: null });
+
+    const showModal = (type) => setModal({ visible: true, type });
+    const hideModal = () => setModal({ visible: false, type: null });
 
     const fetchLoanDetails = async () => {
         try {
             const userData = await AsyncStorage.getItem('userData');
+            let adminFlag = false;
+
             if (userData) {
                 const parsedUser = JSON.parse(userData);
                 const roles = parsedUser.roles || [];
-                const isUserAdmin = roles.some(r =>
-                    r.name === 'admin' ||
-                    r.name === 'Admin' ||
-                    r.name === 'proveedor' ||
-                    r.name === 'Lender'
+                adminFlag = roles.some(r =>
+                    r.name === 'admin' || r.name === 'Admin' ||
+                    r.name === 'proveedor' || r.name === 'Lender'
                 ) ||
                     parsedUser.email?.includes('admin') ||
                     parsedUser.name?.toLowerCase().includes('admin');
-
-                setIsAdmin(isUserAdmin);
+                setIsAdmin(adminFlag);
             }
 
-            // Fetch all loans and find this one
-            const result = isAdmin ? await loanService.getAllLoans() : await loanService.getMyLoans();
+            // Usamos getAllLoans (admin) o getMyLoans (usuario) — ambos existen en producción
+            const result = adminFlag
+                ? await loanService.getAllLoans()
+                : await loanService.getMyLoans();
+
             if (result.status === 'ok') {
-                const currentLoan = result.loans.find(l => l.id === loanId);
-                setLoan(currentLoan);
+                const found = result.loans?.find(l => l.id === loanId);
+                setLoan(found || null);
             }
         } catch (error) {
-            console.error(error);
+            console.error('LoanDetails error:', JSON.stringify(error));
+            Alert.alert('Error', error.msg || 'No se pudieron cargar los detalles');
         } finally {
             setLoading(false);
             setRefreshing(false);
@@ -50,7 +61,7 @@ export default function LoanDetailsScreen({ route, navigation }) {
 
     useEffect(() => {
         fetchLoanDetails();
-    }, [loanId, isAdmin]);
+    }, [loanId]);
 
     const onRefresh = () => {
         setRefreshing(true);
@@ -58,91 +69,59 @@ export default function LoanDetailsScreen({ route, navigation }) {
     };
 
     const handleAdminAction = async (action) => {
-        const actionText = action === 'approve' ? 'aprobar' : 'rechazar';
-        Alert.alert(
-            'Confirmar Acción',
-            `¿Estás seguro de que deseas ${actionText} este crédito?`,
-            [
-                { text: 'Cancelar', style: 'cancel' },
-                {
-                    text: 'Confirmar',
-                    onPress: async () => {
-                        setActionLoading(true);
-                        try {
-                            const result = action === 'approve'
-                                ? await loanService.approveLoan(loanId)
-                                : await loanService.rejectLoan(loanId);
-
-                            if (result.status === 'ok') {
-                                Alert.alert('Éxito', result.msg);
-                                navigation.goBack();
-                            }
-                        } catch (error) {
-                            Alert.alert('Error', 'No se pudo procesar la acción');
-                        } finally {
-                            setActionLoading(false);
-                        }
-                    }
-                }
-            ]
-        );
+        hideModal();
+        setActionLoading(true);
+        try {
+            const result = action === 'approve'
+                ? await loanService.approveLoan(loanId)
+                : await loanService.rejectLoan(loanId);
+            if (result.status === 'ok') {
+                showToast(
+                    'success',
+                    action === 'approve' ? '¡Crédito Aprobado!' : 'Crédito Rechazado',
+                    result.msg
+                );
+                setTimeout(() => navigation.goBack(), 1200);
+            }
+        } catch (error) {
+            showToast('error', 'Error', error.msg || 'No se pudo procesar la acción');
+        } finally {
+            setActionLoading(false);
+        }
     };
 
     const handlePayInstallment = async () => {
-        const nextInstallment = loan.installments.find(i => i.status === 'pending');
+        hideModal();
+        const nextInstallment = loan.installments?.find(i => i.status === 'pending');
         if (!nextInstallment) return;
-
-        Alert.alert(
-            'Confirmar Pago',
-            `¿Deseas pagar la cuota #${nextInstallment.installment_number} por $${parseFloat(nextInstallment.amount).toLocaleString()}?`,
-            [
-                { text: 'Cancelar', style: 'cancel' },
-                {
-                    text: 'Pagar',
-                    onPress: async () => {
-                        setActionLoading(true);
-                        try {
-                            const result = await loanService.payInstallment(loanId);
-                            if (result.status === 'ok') {
-                                Alert.alert('Éxito', 'Cuota pagada correctamente');
-                                fetchLoanDetails();
-                            }
-                        } catch (error) {
-                            Alert.alert('Error', error.msg || 'No se pudo procesar el pago');
-                        } finally {
-                            setActionLoading(false);
-                        }
-                    }
-                }
-            ]
-        );
+        setActionLoading(true);
+        try {
+            const result = await loanService.payInstallment(loanId);
+            if (result.status === 'ok') {
+                showToast('success', '¡Cuota Pagada!', `Cuota #${nextInstallment.installment_number} registrada con éxito`);
+                fetchLoanDetails();
+            }
+        } catch (error) {
+            showToast('error', 'Error de Pago', error.msg || 'No se pudo procesar el pago');
+        } finally {
+            setActionLoading(false);
+        }
     };
 
     const handlePayFull = async () => {
-        Alert.alert(
-            'Liquidar Préstamo',
-            '¿Deseas pagar la totalidad del préstamo incluyendo intereses y capital restante?',
-            [
-                { text: 'Cancelar', style: 'cancel' },
-                {
-                    text: 'Liquidar Todo',
-                    onPress: async () => {
-                        setActionLoading(true);
-                        try {
-                            const result = await loanService.payFull(loanId);
-                            if (result.status === 'ok') {
-                                Alert.alert('Éxito', 'Préstamo liquidado por completo');
-                                fetchLoanDetails();
-                            }
-                        } catch (error) {
-                            Alert.alert('Error', error.msg || 'No se pudo procesar el pago total');
-                        } finally {
-                            setActionLoading(false);
-                        }
-                    }
-                }
-            ]
-        );
+        hideModal();
+        setActionLoading(true);
+        try {
+            const result = await loanService.payFull(loanId);
+            if (result.status === 'ok') {
+                showToast('success', '¡Préstamo Liquidado!', 'Todas las cuotas han sido pagadas');
+                fetchLoanDetails();
+            }
+        } catch (error) {
+            showToast('error', 'Error', error.msg || 'No se pudo procesar el pago total');
+        } finally {
+            setActionLoading(false);
+        }
     };
 
     if (loading) return (
@@ -190,7 +169,7 @@ export default function LoanDetailsScreen({ route, navigation }) {
                     <View style={styles.summaryRow}>
                         <View>
                             <Text style={styles.summaryLabel}>Total a Pagar</Text>
-                            <Text style={styles.summaryValue}>${parseFloat(loan.total_to_pay).toLocaleString()}</Text>
+                            <Text style={styles.summaryValue}>{formatCOP(loan.total_to_pay)}</Text>
                         </View>
                         <View style={[styles.statusBadge, styles[loan.status]]}>
                             <Text style={styles.statusText}>{loan.status.toUpperCase()}</Text>
@@ -200,7 +179,7 @@ export default function LoanDetailsScreen({ route, navigation }) {
                     <View style={styles.statsRow}>
                         <View style={styles.statItem}>
                             <Text style={styles.statLabel}>Monto Base</Text>
-                            <Text style={styles.statValue}>${parseFloat(loan.amount).toLocaleString()}</Text>
+                            <Text style={styles.statValue}>{formatCOP(loan.amount)}</Text>
                         </View>
                         <View style={styles.statItem}>
                             <Text style={styles.statLabel}>Cuotas</Text>
@@ -214,7 +193,7 @@ export default function LoanDetailsScreen({ route, navigation }) {
                     <View style={styles.adminActionContainer}>
                         <TouchableOpacity
                             style={[styles.approveBtn, actionLoading && styles.disabledButton]}
-                            onPress={() => handleAdminAction('approve')}
+                            onPress={() => showModal('approve')}
                             disabled={actionLoading}
                         >
                             <Check color={Colors.white} size={20} />
@@ -223,7 +202,7 @@ export default function LoanDetailsScreen({ route, navigation }) {
 
                         <TouchableOpacity
                             style={[styles.rejectBtn, actionLoading && styles.disabledButton]}
-                            onPress={() => handleAdminAction('reject')}
+                            onPress={() => showModal('reject')}
                             disabled={actionLoading}
                         >
                             <X color={Colors.white} size={20} />
@@ -237,7 +216,7 @@ export default function LoanDetailsScreen({ route, navigation }) {
                     <View style={styles.actionContainer}>
                         <TouchableOpacity
                             style={[styles.payButton, actionLoading && styles.disabledButton]}
-                            onPress={handlePayInstallment}
+                            onPress={() => showModal('pay')}
                             disabled={actionLoading || !nextInstallment}
                         >
                             <CreditCard color={Colors.white} size={20} />
@@ -246,7 +225,7 @@ export default function LoanDetailsScreen({ route, navigation }) {
 
                         <TouchableOpacity
                             style={[styles.payFullButton, actionLoading && styles.disabledButton]}
-                            onPress={handlePayFull}
+                            onPress={() => showModal('payFull')}
                             disabled={actionLoading}
                         >
                             <Wallet color={Colors.primary} size={20} />
@@ -272,7 +251,7 @@ export default function LoanDetailsScreen({ route, navigation }) {
                                 <Text style={styles.numberText}>{item.installment_number}</Text>
                             </View>
                             <View style={styles.installmentInfo}>
-                                <Text style={styles.installmentAmount}>${parseFloat(item.amount).toLocaleString()}</Text>
+                                <Text style={styles.installmentAmount}>{formatCOP(item.amount)}</Text>
                                 <Text style={styles.installmentDate}>Vence: {new Date(item.due_date).toLocaleDateString()}</Text>
                             </View>
                         </View>
@@ -292,6 +271,48 @@ export default function LoanDetailsScreen({ route, navigation }) {
                     </View>
                 ))}
             </ScrollView>
+
+            {/* Modales de confirmación */}
+            <ConfirmModal
+                visible={modal.visible && modal.type === 'approve'}
+                title="¿Aprobar Crédito?"
+                message={`Vas a aprobar el crédito de ${loan.user?.name}. Se generará el plan de pagos.`}
+                confirmText="Sí, Aprobar"
+                variant="success"
+                loading={actionLoading}
+                onConfirm={() => handleAdminAction('approve')}
+                onCancel={hideModal}
+            />
+            <ConfirmModal
+                visible={modal.visible && modal.type === 'reject'}
+                title="¿Rechazar Crédito?"
+                message={`Rechazarás la solicitud de ${loan.user?.name}. Esta acción no se puede deshacer.`}
+                confirmText="Rechazar"
+                variant="danger"
+                loading={actionLoading}
+                onConfirm={() => handleAdminAction('reject')}
+                onCancel={hideModal}
+            />
+            <ConfirmModal
+                visible={modal.visible && modal.type === 'pay'}
+                title="¿Pagar Cuota?"
+                message={`Cuota #${nextInstallment?.installment_number || ''} por ${formatCOP(nextInstallment?.amount || 0)}`}
+                confirmText="Pagar Ahora"
+                variant="info"
+                loading={actionLoading}
+                onConfirm={handlePayInstallment}
+                onCancel={hideModal}
+            />
+            <ConfirmModal
+                visible={modal.visible && modal.type === 'payFull'}
+                title="¿Liquidar Préstamo?"
+                message="Pagarás la totalidad del saldo pendiente incluyendo intereses. Esta acción no se puede deshacer."
+                confirmText="Liquidar Todo"
+                variant="warning"
+                loading={actionLoading}
+                onConfirm={handlePayFull}
+                onCancel={hideModal}
+            />
         </SafeAreaView>
     );
 }

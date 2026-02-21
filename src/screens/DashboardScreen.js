@@ -5,19 +5,19 @@ import { Colors } from '../theme/colors';
 import { Wallet, Users, TrendingUp, DollarSign, LogOut, ArrowUpRight, ShieldAlert, BarChart3, Mail, MessageCircle, Check, X, Clock } from 'lucide-react-native';
 import { loanService } from '../api/services';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import ConfirmModal from '../components/ConfirmModal';
+import { showToast } from '../components/Toast';
+import { formatCOP, formatCOPShort } from '../utils/currency';
 
 const { width } = Dimensions.get('window');
 
-const CURRENCY_FORMAT = new Intl.NumberFormat('es-CO', {
-    style: 'currency',
-    currency: 'COP',
-    maximumFractionDigits: 0,
-});
+
 
 export default function DashboardScreen({ navigation }) {
     const [refreshing, setRefreshing] = useState(false);
     const [loading, setLoading] = useState(true);
     const [actionLoading, setActionLoading] = useState(false);
+    const [confirmModal, setConfirmModal] = useState({ visible: false, loanId: null, action: null, userName: '' });
     const [user, setUser] = useState(null);
     const [stats, setStats] = useState({
         credits_this_month: 0,
@@ -39,47 +39,47 @@ export default function DashboardScreen({ navigation }) {
     const loadData = async () => {
         try {
             const userData = await AsyncStorage.getItem('userData');
-            const token = await AsyncStorage.getItem('userToken');
-
             if (userData) setUser(JSON.parse(userData));
 
-            if (token) {
-                const [statsResult, pendingResult] = await Promise.all([
-                    loanService.getStats(),
-                    loanService.getPendingLoans()
-                ]);
+            const [statsResult, pendingResult] = await Promise.all([
+                loanService.getStats(),
+                loanService.getPendingLoans()
+            ]);
 
-                if (statsResult.status === 'ok') {
-                    setStats(statsResult.stats);
-                    setOverdueList(statsResult.overdue_list || []);
-                }
-                if (pendingResult.status === 'ok') {
-                    setPendingLoans(pendingResult.loans || []);
-                }
+            if (statsResult.status === 'ok') {
+                setStats(statsResult.stats);
+                setOverdueList(statsResult.overdue_list || []);
+            }
+            if (pendingResult.status === 'ok') {
+                setPendingLoans(pendingResult.loans || []);
             }
         } catch (error) {
-            console.error(error);
-            Alert.alert('Error', 'No se pudieron cargar las métricas');
+            console.error('Dashboard loadData error:', JSON.stringify(error));
+            Alert.alert('Error de conexión', error.msg || 'No se pudieron cargar los datos. Verifica tu conexión.');
         } finally {
             setLoading(false);
             setRefreshing(false);
         }
     };
 
-    const handleAction = async (id, action) => {
+    const handleAction = async () => {
+        const { loanId, action } = confirmModal;
+        setConfirmModal(m => ({ ...m, visible: false }));
         setActionLoading(true);
         try {
-            const token = await AsyncStorage.getItem('userToken');
             const result = action === 'approve'
-                ? await loanService.approveLoan(id, token)
-                : await loanService.rejectLoan(id, token);
-
+                ? await loanService.approveLoan(loanId)
+                : await loanService.rejectLoan(loanId);
             if (result.status === 'ok') {
-                Alert.alert('Éxito', result.msg);
+                showToast(
+                    'success',
+                    action === 'approve' ? '¡Crédito Aprobado!' : 'Crédito Rechazado',
+                    result.msg
+                );
                 loadData();
             }
         } catch (error) {
-            Alert.alert('Error', 'No se pudo procesar la acción');
+            showToast('error', 'Error', error.msg || 'No se pudo procesar la acción');
         } finally {
             setActionLoading(false);
         }
@@ -100,7 +100,7 @@ export default function DashboardScreen({ navigation }) {
     };
 
     const sendWhatsApp = (phone, amount) => {
-        let msg = `Hola, este es un recordatorio de LendApp. Tienes un pago pendiente por ${CURRENCY_FORMAT.format(amount)}.`;
+        let msg = `Hola, este es un recordatorio de LendApp. Tienes un pago pendiente por ${formatCOP(amount)}.`;
         let url = `whatsapp://send?text=${msg}&phone=+57${phone}`;
         Linking.openURL(url).catch(() => Alert.alert('Error', 'No se pudo abrir WhatsApp'));
     };
@@ -116,13 +116,28 @@ export default function DashboardScreen({ navigation }) {
     return (
         <SafeAreaView style={styles.container}>
             <View style={styles.topHeader}>
-                <View>
-                    <Text style={styles.greeting}>Panel Administrador</Text>
-                    <Text style={styles.date}>{new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'short' })}</Text>
-                </View>
-                <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn}>
-                    <LogOut size={20} color={Colors.primary} />
+                {/* Avatar + Nombre */}
+                <TouchableOpacity style={styles.headerProfile} onPress={() => navigation.navigate('Profile')}>
+                    <View style={styles.headerAvatar}>
+                        <Text style={styles.headerAvatarText}>
+                            {user?.name?.charAt(0).toUpperCase() || 'A'}
+                        </Text>
+                    </View>
+                    <View>
+                        <Text style={styles.greeting}>Panel Administrador</Text>
+                        <Text style={styles.date}>{new Date().toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'short' })}</Text>
+                    </View>
                 </TouchableOpacity>
+
+                {/* Acciones rápidas */}
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <TouchableOpacity onPress={() => navigation.navigate('AdminLoans')} style={styles.headerActionBtn}>
+                        <BarChart3 size={18} color={Colors.primary} />
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn}>
+                        <LogOut size={20} color={Colors.primary} />
+                    </TouchableOpacity>
+                </View>
             </View>
 
             <ScrollView
@@ -132,7 +147,7 @@ export default function DashboardScreen({ navigation }) {
                 {/* Profit Card */}
                 <View style={styles.profitHeaderCard}>
                     <Text style={styles.profitLabel}>Ganancia Neta Estimada</Text>
-                    <Text style={styles.profitValue}>{CURRENCY_FORMAT.format(stats.total_profit)}</Text>
+                    <Text style={styles.profitValue}>{formatCOPShort(stats.total_profit)}</Text>
                     <View style={styles.growthBadge}>
                         <ArrowUpRight size={14} color="#FFF" />
                         <Text style={styles.growthText}>{stats.growth_percentage}% crec.</Text>
@@ -156,20 +171,20 @@ export default function DashboardScreen({ navigation }) {
                                     onPress={() => navigation.navigate('LoanDetails', { loanId: loan.id })}
                                 >
                                     <Text style={styles.pendingName}>{loan.user?.name || 'Usuario'}</Text>
-                                    <Text style={styles.pendingAmount}>{CURRENCY_FORMAT.format(loan.amount)}</Text>
+                                    <Text style={styles.pendingAmount}>{formatCOP(loan.amount)}</Text>
                                     <Text style={styles.pendingSub}>{loan.installments_count} cuotas</Text>
                                 </TouchableOpacity>
                                 <View style={styles.pendingActions}>
                                     <TouchableOpacity
                                         style={[styles.circleActionBtn, { backgroundColor: '#4CAF50' }]}
-                                        onPress={() => handleAction(loan.id, 'approve')}
+                                        onPress={() => setConfirmModal({ visible: true, loanId: loan.id, action: 'approve', userName: loan.user?.name || 'este usuario' })}
                                         disabled={Boolean(actionLoading)}
                                     >
                                         <Check size={20} color="#FFF" />
                                     </TouchableOpacity>
                                     <TouchableOpacity
                                         style={[styles.circleActionBtn, { backgroundColor: '#F44336' }]}
-                                        onPress={() => handleAction(loan.id, 'reject')}
+                                        onPress={() => setConfirmModal({ visible: true, loanId: loan.id, action: 'reject', userName: loan.user?.name || 'este usuario' })}
                                         disabled={Boolean(actionLoading)}
                                     >
                                         <X size={20} color="#FFF" />
@@ -196,7 +211,7 @@ export default function DashboardScreen({ navigation }) {
                             <View key={item.id} style={styles.overdueItem}>
                                 <View style={{ flex: 1 }}>
                                     <Text style={styles.borrowerName}>{item.user_name}</Text>
-                                    <Text style={styles.overdueText}>{CURRENCY_FORMAT.format(item.overdue_amount)} vencidos</Text>
+                                    <Text style={styles.overdueText}>{formatCOP(item.overdue_amount)} vencidos</Text>
                                 </View>
                                 <View style={styles.contactActions}>
                                     <TouchableOpacity onPress={() => sendWhatsApp(item.user_phone, item.overdue_amount)} style={[styles.contactBtn, { backgroundColor: '#25D366' }]}>
@@ -214,13 +229,34 @@ export default function DashboardScreen({ navigation }) {
                 {/* Global Summary */}
                 <Text style={styles.sectionTitle}>Resumen Financiero</Text>
                 <View style={styles.statsGrid}>
-                    <StatCard title="Cartera Activa" value={CURRENCY_FORMAT.format(stats.active_portfolio)} icon={<Wallet color="#FFF" size={18} />} color="#2196F3" fullWidth />
-                    <StatCard title="Recaudo Esperado" value={CURRENCY_FORMAT.format(stats.expected_income)} icon={<BarChart3 color="#FFF" size={18} />} color="#9C27B0" />
+                    <StatCard title="Cartera Activa" value={formatCOPShort(stats.active_portfolio)} icon={<Wallet color="#FFF" size={18} />} color="#2196F3" fullWidth />
+                    <StatCard title="Recaudo Esperado" value={formatCOPShort(stats.expected_income)} icon={<BarChart3 color="#FFF" size={18} />} color="#9C27B0" />
                     <StatCard title="Créditos Mes" value={stats.credits_this_month} icon={<TrendingUp color="#FFF" size={18} />} color="#4CAF50" />
                 </View>
 
                 <View style={{ height: 40 }} />
             </ScrollView>
+
+            <ConfirmModal
+                visible={confirmModal.visible && confirmModal.action === 'approve'}
+                title="¿Aprobar Crédito?"
+                message={`Aprobarás el crédito de ${confirmModal.userName}. Se generará su plan de pagos.`}
+                confirmText="Sí, Aprobar"
+                variant="success"
+                loading={actionLoading}
+                onConfirm={handleAction}
+                onCancel={() => setConfirmModal(m => ({ ...m, visible: false }))}
+            />
+            <ConfirmModal
+                visible={confirmModal.visible && confirmModal.action === 'reject'}
+                title="¿Rechazar Solicitud?"
+                message={`Rechazarás el crédito de ${confirmModal.userName}. Esta acción no se puede deshacer.`}
+                confirmText="Rechazar"
+                variant="danger"
+                loading={actionLoading}
+                onConfirm={handleAction}
+                onCancel={() => setConfirmModal(m => ({ ...m, visible: false }))}
+            />
         </SafeAreaView>
     );
 }
@@ -244,6 +280,15 @@ const styles = StyleSheet.create({
     greeting: { fontSize: 20, fontWeight: '900', color: Colors.primary },
     date: { fontSize: 12, color: Colors.grey, textTransform: 'capitalize' },
     logoutBtn: { padding: 8, borderRadius: 10, backgroundColor: Colors.background },
+    headerActionBtn: { padding: 8, borderRadius: 10, backgroundColor: Colors.background },
+    headerProfile: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    headerAvatar: {
+        width: 42, height: 42, borderRadius: 21,
+        backgroundColor: Colors.primary,
+        justifyContent: 'center', alignItems: 'center',
+        borderWidth: 2, borderColor: Colors.primaryLight,
+    },
+    headerAvatarText: { color: '#fff', fontWeight: '900', fontSize: 17 },
     scroll: { padding: 20 },
     profitHeaderCard: { backgroundColor: Colors.primary, borderRadius: 20, padding: 25, marginBottom: 25 },
     profitLabel: { color: Colors.primaryLight, fontSize: 12, fontWeight: 'bold', textTransform: 'uppercase' },

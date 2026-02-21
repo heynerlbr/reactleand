@@ -2,17 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity, Dimensions, RefreshControl, ActivityIndicator, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Colors } from '../theme/colors';
-import { Wallet, Calendar, Clock, Plus, LogOut, CheckCircle, AlertCircle, ChevronRight } from 'lucide-react-native';
+import { Wallet, Calendar, Clock, Plus, LogOut, CheckCircle, AlertCircle, ChevronRight, ArrowRight } from 'lucide-react-native';
 import { loanService } from '../api/services';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { formatCOP } from '../utils/currency';
 
 const { width } = Dimensions.get('window');
-
-const CURRENCY_FORMAT = new Intl.NumberFormat('es-CO', {
-    style: 'currency',
-    currency: 'COP',
-    maximumFractionDigits: 0,
-});
 
 export default function UserDashboardScreen({ navigation }) {
     const [refreshing, setRefreshing] = useState(false);
@@ -78,12 +73,22 @@ export default function UserDashboardScreen({ navigation }) {
         <SafeAreaView style={styles.container}>
             <View style={styles.header}>
                 <View>
-                    <Text style={styles.greeting}>Mi Crédito</Text>
-                    <Text style={styles.userName}>Hola, {user?.name.split(' ')[0]}</Text>
+                    <Text style={styles.greeting}>Hola, {user?.name?.split(' ')[0]} 👋</Text>
+                    <Text style={styles.subGreeting}>Bienvenido a tu panel</Text>
                 </View>
-                <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn}>
-                    <LogOut size={20} color={Colors.primary} />
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                    <TouchableOpacity
+                        style={styles.avatarBtn}
+                        onPress={() => navigation.navigate('Profile')}
+                    >
+                        <Text style={styles.avatarBtnText}>
+                            {user?.name?.charAt(0).toUpperCase() || 'U'}
+                        </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn}>
+                        <LogOut size={20} color={Colors.primary} />
+                    </TouchableOpacity>
+                </View>
             </View>
 
             <ScrollView
@@ -125,7 +130,7 @@ export default function UserDashboardScreen({ navigation }) {
                                 <View style={styles.loanHeader}>
                                     <View>
                                         <Text style={styles.loanDate}>{new Date(loan.created_at).toLocaleDateString()}</Text>
-                                        <Text style={styles.loanAmount}>{CURRENCY_FORMAT.format(loan.amount)}</Text>
+                                        <Text style={styles.loanAmount}>{formatCOP(loan.amount)}</Text>
                                     </View>
                                     <View style={[styles.statusBadge, { backgroundColor: style.bg }]}>
                                         <Text style={[styles.statusText, { color: style.color }]}>{style.label}</Text>
@@ -135,7 +140,7 @@ export default function UserDashboardScreen({ navigation }) {
                                 <View style={styles.loanFooter}>
                                     <View style={styles.footerItem}>
                                         <Text style={styles.footerLabel}>Total a pagar</Text>
-                                        <Text style={styles.footerValue}>{CURRENCY_FORMAT.format(loan.total_to_pay)}</Text>
+                                        <Text style={styles.footerValue}>{formatCOP(loan.total_to_pay)}</Text>
                                     </View>
                                     <View style={styles.footerItem}>
                                         <View>
@@ -181,21 +186,27 @@ const styles = StyleSheet.create({
         elevation: 4,
     },
     greeting: {
-        fontSize: 14,
-        color: Colors.grey,
-        fontWeight: 'bold',
-        textTransform: 'uppercase',
-    },
-    userName: {
-        fontSize: 22,
+        fontSize: 20,
         fontWeight: '900',
         color: Colors.text,
+    },
+    subGreeting: {
+        fontSize: 12,
+        color: Colors.grey,
+        fontWeight: '600',
+        marginTop: 1,
     },
     logoutBtn: {
         padding: 10,
         backgroundColor: Colors.background,
         borderRadius: 12,
     },
+    avatarBtn: {
+        width: 40, height: 40, borderRadius: 20,
+        backgroundColor: Colors.primary,
+        justifyContent: 'center', alignItems: 'center',
+    },
+    avatarBtnText: { color: '#fff', fontWeight: '900', fontSize: 16 },
     scroll: {
         padding: 20,
     },

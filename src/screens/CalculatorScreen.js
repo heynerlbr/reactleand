@@ -6,14 +6,7 @@ import { Calendar, DollarSign, CheckCircle, Info, ChevronLeft } from 'lucide-rea
 import { Colors } from '../theme/colors';
 import { loanService } from '../api/services';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-const { width } = Dimensions.get('window');
-
-const CURRENCY_FORMAT = new Intl.NumberFormat('es-CO', {
-    style: 'currency',
-    currency: 'COP',
-    maximumFractionDigits: 0,
-});
+import { formatCOP } from '../utils/currency';
 
 export default function CalculatorScreen({ navigation }) {
     const [amount, setAmount] = useState(200000);
@@ -107,7 +100,7 @@ export default function CalculatorScreen({ navigation }) {
                 <View style={styles.card}>
                     <View style={styles.cardHeader}>
                         <Text style={styles.cardTitle}>Monto del préstamo</Text>
-                        <Text style={styles.amountValue}>{CURRENCY_FORMAT.format(amount)}</Text>
+                        <Text style={styles.amountValue}>{formatCOP(amount)}</Text>
                     </View>
                     <Slider
                         style={styles.slider}
@@ -160,12 +153,12 @@ export default function CalculatorScreen({ navigation }) {
 
                 <View style={styles.summaryContainer}>
                     <Text style={styles.totalPayLabel}>Total a pagar</Text>
-                    <Text style={styles.totalPayValue}>{CURRENCY_FORMAT.format(totals.total)}</Text>
+                    <Text style={styles.totalPayValue}>{formatCOP(totals.total)}</Text>
 
                     {installments > 1 && (
                         <View style={styles.installmentBadge}>
                             <Text style={styles.installmentText}>
-                                {installments} cuotas de {CURRENCY_FORMAT.format(totals.valorCuota)}
+                                {installments} cuotas de {formatCOP(totals.valorCuota)}
                             </Text>
                         </View>
                     )}
@@ -209,10 +202,10 @@ export default function CalculatorScreen({ navigation }) {
                     </TouchableOpacity>
 
                     <View style={styles.detailsList}>
-                        <DetailItem label="Interés (24.1% EA)" value={CURRENCY_FORMAT.format(totals.interes)} />
-                        <DetailItem label="Fianza" value={CURRENCY_FORMAT.format(totals.fianzaAmount)} />
-                        <DetailItem label="Firma electrónica" value={CURRENCY_FORMAT.format(totals.firmaAmount)} />
-                        <DetailItem label="IVA" value={CURRENCY_FORMAT.format(totals.iva)} />
+                        <DetailItem label="Interés (24.1% EA)" value={formatCOP(totals.interes)} />
+                        <DetailItem label="Fianza" value={formatCOP(totals.fianzaAmount)} />
+                        <DetailItem label="Firma electrónica" value={formatCOP(totals.firmaAmount)} />
+                        <DetailItem label="IVA" value={formatCOP(totals.iva)} />
                     </View>
                 </View>
             </ScrollView>
